@@ -1,13 +1,21 @@
 import { NavLink } from 'react-router-dom'
 import { Brand } from '../components/Brand'
-import { Icon } from '../components/icons/Icon'
+import { Icon, type IconName } from '../components/icons/Icon'
+import { useAuth } from '../features/auth/useAuth'
+import { canManageUsers } from '../lib/api/auth'
 
-const navigation = [
+interface NavItem {
+  to: string
+  label: string
+  icon: IconName
+}
+
+const baseNavigation: NavItem[] = [
   { to: '/app/overview', label: 'Overview', icon: 'grid' },
   { to: '/app/monitoring', label: 'Farm Monitoring', icon: 'farm' },
   { to: '/app/analytics', label: 'Production & Anomalies', icon: 'chart' },
   { to: '/app/investigations', label: 'AI Investigation & Response', icon: 'sparkles' },
-] as const
+]
 
 interface SidebarProps {
   open: boolean
@@ -15,6 +23,14 @@ interface SidebarProps {
 }
 
 export function Sidebar({ open, onNavigate }: SidebarProps) {
+  const { user } = useAuth()
+  const navigation: NavItem[] = canManageUsers(user?.role)
+    ? [
+        ...baseNavigation,
+        { to: '/app/users', label: 'User Management', icon: 'shield' },
+      ]
+    : baseNavigation
+
   return (
     <aside
       aria-label="Application navigation"

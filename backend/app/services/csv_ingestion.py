@@ -58,6 +58,7 @@ class CSVValidationResult:
     row_reasons: list[dict[str, int | str | None]]
     file_errors: list[str]
     warnings: list[str]
+    farm_ids: tuple[str, ...] = ()
 
     @property
     def is_valid(self) -> bool:
@@ -128,6 +129,7 @@ def validate_csv(content: bytes) -> CSVValidationResult:
     headers = rows[0]
     data_rows = rows[1:]
     total_rows = len(data_rows)
+    discovered_farm_ids = _extract_farm_ids_from_csv_rows(headers, data_rows)
     file_errors: list[str] = []
 
     if len(headers) != len(set(headers)):
@@ -147,6 +149,7 @@ def validate_csv(content: bytes) -> CSVValidationResult:
             row_reasons=[],
             file_errors=file_errors,
             warnings=[],
+            farm_ids=discovered_farm_ids,
         )
 
     header_indexes = {name: index for index, name in enumerate(headers)}
@@ -181,6 +184,7 @@ def validate_csv(content: bytes) -> CSVValidationResult:
         row_reasons=reasons,
         file_errors=[],
         warnings=[],
+        farm_ids=discovered_farm_ids,
     )
 
 
@@ -189,6 +193,8 @@ def persist_ingestion(
     original_filename: str,
     content: bytes,
     result: CSVValidationResult,
+    *,
+    uploaded_by_user_id: str | None = None,
 ) -> dict[str, object]:
     ingestion_id = str(uuid.uuid4())
     base = f"ingestions/{ingestion_id}"
@@ -211,6 +217,10 @@ def persist_ingestion(
         "rejected_rows": validation["rejected_rows"],
         "warning_count": validation["warning_count"],
     }
+    if result.farm_ids:
+        metadata["farm_ids"] = list(result.farm_ids)
+    if uploaded_by_user_id is not None:
+        metadata["uploaded_by_user_id"] = uploaded_by_user_id
     artifacts = (
         ("uploads", raw_name, content),
         (
@@ -259,6 +269,54 @@ def load_ingestion(storage: LocalFileStorage, ingestion_id: str) -> dict[str, ob
     metadata = json.loads(storage.read_bytes("processed", f"{base}/metadata.json"))
     validation = json.loads(storage.read_bytes("processed", f"{base}/validation.json"))
     return {"metadata": metadata, "validation": validation}
+
+
+def extract_ingestion_farm_ids(
+    storage: LocalFileStorage,
+    ingestion_id: str,
+    metadata: dict[str, object],
+) -> tuple[str, ...]:
+    raw_farm_ids = metadata.get("farm_ids")
+    if isinstance(raw_farm_ids, list) and all(
+        isinstance(item, str) and item.strip() for item in raw_farm_ids
+    ):
+        return tuple(sorted(set(raw_farm_ids)))
+
+    canonical_id = str(uuid.UUID(ingestion_id))
+    for area, filename in (
+        ("processed", f"ingestions/{canonical_id}/validated.csv"),
+        ("uploads", f"ingestions/{canonical_id}/original.csv"),
+    ):
+        try:
+            content = storage.read_bytes(area, filename)
+            text = content.decode("utf-8-sig")
+            rows = list(csv.reader(io.StringIO(text, newline=""), strict=True))
+        except (FileNotFoundError, UnicodeDecodeError, csv.Error):
+            continue
+        if rows:
+            farm_ids = _extract_farm_ids_from_csv_rows(rows[0], rows[1:])
+            if farm_ids:
+                return farm_ids
+    return ()
+
+
+def _extract_farm_ids_from_csv_rows(
+    headers: list[str],
+    data_rows: list[list[str]],
+) -> tuple[str, ...]:
+    farm_indexes = [
+        index for index, column in enumerate(headers) if column == "farm_id"
+    ]
+    if not farm_indexes:
+        return ()
+    farm_ids: set[str] = set()
+    for row in data_rows:
+        for index in farm_indexes:
+            if index < len(row):
+                value = row[index].strip()
+                if value:
+                    farm_ids.add(value)
+    return tuple(sorted(farm_ids))
 
 
 def _file_error_result(message: str) -> CSVValidationResult:

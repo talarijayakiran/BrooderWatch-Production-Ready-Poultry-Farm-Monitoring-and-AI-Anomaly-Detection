@@ -1,13 +1,15 @@
-import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { Brand } from '../components/Brand'
 import { ErrorState, UnavailableState } from '../components/feedback/StatePanel'
-import { Icon } from '../components/icons/Icon'
 import { ButtonLink } from '../components/ui/Button'
+import { ProtectedRoute } from '../features/auth/ProtectedRoute'
+import { SignInPage } from '../features/auth/SignInPage'
 import { FarmMonitoringPage } from '../features/farms/FarmMonitoringPage'
 import { FarmOverviewPage } from '../features/farms/FarmOverviewPage'
+import { UserManagementPage } from '../features/users/UserManagementPage'
+import { WelcomePage } from '../features/welcome/WelcomePage'
 import { AppShell } from '../layout/AppShell'
 import { PageContainer } from '../layout/PageContainer'
-import { WelcomePage } from '../features/welcome/WelcomePage'
 
 interface PlaceholderPageProps {
   eyebrow: string
@@ -30,26 +32,6 @@ function PlaceholderPage({ eyebrow, title, description }: PlaceholderPageProps) 
         />
       </div>
     </PageContainer>
-  )
-}
-
-function SignInUnavailablePage() {
-  return (
-    <main className="auth-placeholder">
-      <div className="auth-placeholder__content">
-        <Brand className="auth-placeholder__brand" />
-        <p className="eyebrow">Authentication unavailable</p>
-        <h1>Sign-in is not ready yet.</h1>
-        <UnavailableState
-          description="The backend does not currently provide authentication. No credentials were collected and this preview is not protected."
-          title="No account session is active"
-        />
-        <Link className="auth-placeholder__back" to="/">
-          <Icon name="chevron-left" size={16} />
-          Return to welcome page
-        </Link>
-      </div>
-    </main>
   )
 }
 
@@ -77,8 +59,15 @@ export function AppRouter() {
     <BrowserRouter>
       <Routes>
         <Route element={<WelcomePage />} path="/" />
-        <Route element={<SignInUnavailablePage />} path="/sign-in" />
-        <Route element={<AppShell />} path="/app">
+        <Route element={<SignInPage />} path="/sign-in" />
+        <Route
+          element={
+            <ProtectedRoute>
+              <AppShell />
+            </ProtectedRoute>
+          }
+          path="/app"
+        >
           <Route element={<Navigate replace to="/app/overview" />} index />
           <Route element={<FarmOverviewPage />} path="overview" />
           <Route element={<FarmMonitoringPage />} path="monitoring" />
@@ -101,6 +90,14 @@ export function AppRouter() {
               />
             }
             path="investigations"
+          />
+          <Route
+            element={
+              <ProtectedRoute requiredRole="farm_admin">
+                <UserManagementPage />
+              </ProtectedRoute>
+            }
+            path="users"
           />
         </Route>
         <Route element={<NotFoundPage />} path="*" />

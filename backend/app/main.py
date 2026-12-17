@@ -5,8 +5,9 @@ import logging
 from typing import Annotated, Literal
 import uuid
 
-from fastapi import FastAPI, File, HTTPException, Path as PathParam, Query, UploadFile
+from fastapi import Depends, FastAPI, File, HTTPException, Path as PathParam, Query, UploadFile
 from fastapi.responses import JSONResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 import pandas as pd
 from starlette.concurrency import run_in_threadpool
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -20,7 +21,30 @@ from .services.anomaly_detection import (
     load_model_bundle,
     predict_anomalies,
 )
-from .services.csv_ingestion import load_ingestion, persist_ingestion, validate_csv
+from .services.auth import (
+    AuthConfigurationError,
+    AuthError,
+    CreateUserRequest,
+    LoginRequest,
+    LoginResponse,
+    Role,
+    StoredUserRecord,
+    UpdateUserRequest,
+    UserListResponse,
+    UserPublic,
+    UserStore,
+    authenticate_user,
+    create_access_token,
+    require_jwt_signing_key,
+    validate_farm_ids,
+    verify_bearer_token,
+)
+from .services.csv_ingestion import (
+    extract_ingestion_farm_ids,
+    load_ingestion,
+    persist_ingestion,
+    validate_csv,
+)
 from .services.investigation import (
     MAX_REQUEST_BYTES,
     InvestigationFailure,
@@ -38,6 +62,7 @@ from .services.observations import (
 from .services.storage import LocalFileStorage
 
 logger = logging.getLogger(__name__)
+_bearer_scheme = HTTPBearer(auto_error=False)
 
 
 class InvestigationRequestSizeLimitMiddleware:
@@ -107,11 +132,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app_settings = settings or Settings()
     configure_logging(app_settings.log_level)
     storage = LocalFileStorage(app_settings.storage_root)
+    user_store = UserStore(storage)
     observation_reader = ObservationReader(app_settings.storage_root)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
         storage.ensure_directories()
+        try:
+            require_jwt_signing_key(app_settings)
+        except AuthConfigurationError:
+            logger.warning("Authentication signing configuration is unavailable")
         application.state.model_bundle = None
         application.state.model_error = None
         try:
@@ -140,9 +170,55 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     application.state.settings = app_settings
     application.state.storage = storage
+    application.state.user_store = user_store
     application.state.model_bundle = None
     application.state.model_error = None
     register_exception_handlers(application)
+
+    def get_current_user(
+        credentials: Annotated[
+            HTTPAuthorizationCredentials | None, Depends(_bearer_scheme)
+        ],
+    ) -> StoredUserRecord:
+        if credentials is None or not credentials.credentials.strip():
+            raise HTTPException(
+                status_code=401,
+                detail="Authentication required",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        try:
+            return verify_bearer_token(
+                credentials.credentials,
+                user_store,
+                app_settings,
+            )
+        except AuthError as exc:
+            headers = {"WWW-Authenticate": "Bearer"} if exc.status_code == 401 else None
+            raise HTTPException(
+                status_code=exc.status_code,
+                detail=exc.detail,
+                headers=headers,
+            ) from None
+
+    def require_roles(*allowed_roles: Role):
+        def dependency(
+            current_user: Annotated[StoredUserRecord, Depends(get_current_user)],
+        ) -> StoredUserRecord:
+            if current_user.role not in allowed_roles:
+                raise HTTPException(
+                    status_code=403,
+                    detail="You do not have permission to perform this action",
+                )
+            return current_user
+
+        return dependency
+
+    def require_farm_access(farm_id: str, current_user: StoredUserRecord) -> None:
+        if farm_id not in current_user.authorized_farm_ids:
+            raise HTTPException(
+                status_code=403,
+                detail="You do not have permission to access this farm",
+            )
 
     @application.get("/", tags=["system"])
     async def root() -> dict[str, str]:
@@ -160,16 +236,183 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "version": app_settings.app_version,
         }
 
+    @application.post(
+        f"{app_settings.api_prefix}/auth/login",
+        tags=["authentication"],
+        response_model=LoginResponse,
+    )
+    def login(payload: LoginRequest) -> LoginResponse:
+        try:
+            require_jwt_signing_key(app_settings)
+            user = authenticate_user(user_store, payload.username, payload.password)
+            token, expires_in = create_access_token(user, app_settings)
+        except AuthError as exc:
+            headers = {"WWW-Authenticate": "Bearer"} if exc.status_code == 401 else None
+            raise HTTPException(
+                status_code=exc.status_code,
+                detail=exc.detail,
+                headers=headers,
+            ) from None
+        return LoginResponse(
+            access_token=token,
+            token_type="bearer",
+            expires_in=expires_in,
+            user=user.to_public(),
+        )
+
+    @application.get(
+        f"{app_settings.api_prefix}/auth/me",
+        tags=["authentication"],
+        response_model=UserPublic,
+    )
+    def auth_me(
+        current_user: Annotated[StoredUserRecord, Depends(get_current_user)],
+    ) -> UserPublic:
+        return current_user.to_public()
+
+    @application.post(
+        f"{app_settings.api_prefix}/auth/logout",
+        tags=["authentication"],
+    )
+    def logout(
+        current_user: Annotated[StoredUserRecord, Depends(get_current_user)],
+    ) -> dict[str, str]:
+        """Acknowledge logout; token validity ends on expiry or token-version change."""
+        logger.info("Logout request acknowledged (user_id=%s)", current_user.user_id)
+        return {"status": "logged_out"}
+
+    @application.get(
+        f"{app_settings.api_prefix}/users",
+        tags=["users"],
+        response_model=UserListResponse,
+    )
+    def list_users(
+        current_user: Annotated[
+            StoredUserRecord, Depends(require_roles("farm_admin"))
+        ],
+    ) -> UserListResponse:
+        admin_farms = set(current_user.authorized_farm_ids)
+        try:
+            users = user_store.list_users()
+        except AuthError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.detail) from None
+        scoped = [
+            user.to_public()
+            for user in users
+            if set(user.authorized_farm_ids).issubset(admin_farms)
+        ]
+        return UserListResponse(users=scoped)
+
+    @application.post(
+        f"{app_settings.api_prefix}/users",
+        tags=["users"],
+        response_model=UserPublic,
+        status_code=201,
+    )
+    def create_user_account(
+        payload: CreateUserRequest,
+        current_user: Annotated[
+            StoredUserRecord, Depends(require_roles("farm_admin"))
+        ],
+    ) -> UserPublic:
+        try:
+            validated_farms = validate_farm_ids(payload.authorized_farm_ids)
+        except AuthError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.detail) from None
+        if not set(validated_farms).issubset(set(current_user.authorized_farm_ids)):
+            raise HTTPException(
+                status_code=403,
+                detail="Cannot assign farms outside your authorized scope",
+            )
+        try:
+            created = user_store.create_user(
+                username=payload.username,
+                password=payload.password,
+                role=payload.role,
+                authorized_farm_ids=validated_farms,
+                is_active=payload.is_active,
+            )
+        except AuthError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.detail) from None
+        return created.to_public()
+
+    @application.patch(
+        f"{app_settings.api_prefix}/users/{{user_id}}",
+        tags=["users"],
+        response_model=UserPublic,
+    )
+    def update_user_account(
+        user_id: str,
+        payload: UpdateUserRequest,
+        current_user: Annotated[
+            StoredUserRecord, Depends(require_roles("farm_admin"))
+        ],
+    ) -> UserPublic:
+        try:
+            canonical_id = str(uuid.UUID(user_id))
+            if canonical_id != user_id:
+                raise ValueError
+        except ValueError:
+            raise HTTPException(status_code=404, detail="User was not found") from None
+
+        try:
+            target = user_store.get_by_id(user_id)
+        except AuthError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.detail) from None
+        if target is None or not set(target.authorized_farm_ids).issubset(
+            set(current_user.authorized_farm_ids)
+        ):
+            raise HTTPException(status_code=404, detail="User was not found")
+
+        if payload.authorized_farm_ids is not None:
+            try:
+                validated_farms = validate_farm_ids(payload.authorized_farm_ids)
+            except AuthError as exc:
+                raise HTTPException(status_code=exc.status_code, detail=exc.detail) from None
+            if not set(validated_farms).issubset(set(current_user.authorized_farm_ids)):
+                raise HTTPException(
+                    status_code=403,
+                    detail="Cannot assign farms outside your authorized scope",
+                )
+        else:
+            validated_farms = None
+
+        if target.user_id == current_user.user_id and (
+            payload.is_active is False
+            or (payload.role is not None and payload.role != "farm_admin")
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail="Administrators cannot deactivate or demote their own account",
+            )
+
+        try:
+            updated = user_store.update_user(
+                user_id,
+                role=payload.role,
+                authorized_farm_ids=validated_farms,
+                is_active=payload.is_active,
+            )
+        except AuthError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.detail) from None
+        return updated.to_public()
+
     @application.get(
         f"{app_settings.api_prefix}/farms",
         tags=["observations"],
         response_model=FarmListResponse,
     )
-    def list_farms() -> FarmListResponse:
+    def list_farms(
+        current_user: Annotated[StoredUserRecord, Depends(get_current_user)],
+    ) -> FarmListResponse:
         try:
-            return observation_reader.list_farms()
+            result = observation_reader.list_farms()
         except ObservationReadError as exc:
             raise HTTPException(status_code=exc.status_code, detail=exc.detail) from None
+        allowed = set(current_user.authorized_farm_ids)
+        return FarmListResponse(
+            farms=[farm for farm in result.farms if farm.farm_id in allowed]
+        )
 
     @application.get(
         f"{app_settings.api_prefix}/farms/{{farm_id}}/flocks",
@@ -178,7 +421,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     def list_flocks(
         farm_id: Annotated[str, PathParam(min_length=1, max_length=128)],
+        current_user: Annotated[StoredUserRecord, Depends(get_current_user)],
     ) -> FlockListResponse:
+        require_farm_access(farm_id, current_user)
         try:
             return observation_reader.list_flocks(farm_id)
         except ObservationReadError as exc:
@@ -190,6 +435,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         response_model=ObservationPage,
     )
     def list_farm_observations(
+        current_user: Annotated[StoredUserRecord, Depends(get_current_user)],
         farm_id: Annotated[str, PathParam(min_length=1, max_length=128)],
         flock_id: Annotated[str, Query(min_length=1, max_length=128)],
         source_id: str | None = Query(default=None, max_length=64),
@@ -199,6 +445,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         offset: Annotated[int, Query(ge=0, le=10_000)] = 0,
         sort: Literal["asc", "desc"] = "desc",
     ) -> ObservationPage:
+        require_farm_access(farm_id, current_user)
         try:
             return observation_reader.list_observations(
                 farm_id,
@@ -218,7 +465,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         tags=["ingestion"],
         status_code=201,
     )
-    async def upload_csv(file: UploadFile = File(...)) -> JSONResponse:
+    async def upload_csv(
+        current_user: Annotated[
+            StoredUserRecord,
+            Depends(require_roles("farm_admin", "farm_operator")),
+        ],
+        file: UploadFile = File(...),
+    ) -> JSONResponse:
         filename = file.filename or ""
         if not filename.lower().endswith(".csv"):
             raise HTTPException(status_code=415, detail="Only .csv files are supported")
@@ -228,11 +481,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=413, detail="Uploaded file exceeds the configured size limit")
 
         validation_result = validate_csv(content)
+        allowed_farms = set(current_user.authorized_farm_ids)
+        if any(farm_id not in allowed_farms for farm_id in validation_result.farm_ids):
+            raise HTTPException(
+                status_code=403,
+                detail="You do not have permission to upload observations for this farm",
+            )
+
         ingestion = persist_ingestion(
             storage,
             filename,
             content,
             validation_result,
+            uploaded_by_user_id=current_user.user_id,
         )
         status_code = 201 if validation_result.is_valid else 422
         return JSONResponse(status_code=status_code, content=ingestion)
@@ -241,12 +502,27 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         f"{app_settings.api_prefix}/ingestions/{{ingestion_id}}",
         tags=["ingestion"],
     )
-    async def get_ingestion(ingestion_id: str) -> dict[str, object]:
+    async def get_ingestion(
+        ingestion_id: str,
+        current_user: Annotated[StoredUserRecord, Depends(get_current_user)],
+    ) -> dict[str, object]:
         try:
             uuid.UUID(ingestion_id)
-            return load_ingestion(storage, ingestion_id)
+            ingestion = load_ingestion(storage, ingestion_id)
         except (ValueError, FileNotFoundError):
             raise HTTPException(status_code=404, detail="Ingestion was not found") from None
+
+        metadata = ingestion.get("metadata")
+        if not isinstance(metadata, dict):
+            raise HTTPException(status_code=404, detail="Ingestion was not found")
+        farm_ids = extract_ingestion_farm_ids(storage, ingestion_id, metadata)
+        allowed_farms = set(current_user.authorized_farm_ids)
+        if farm_ids:
+            if not set(farm_ids).issubset(allowed_farms):
+                raise HTTPException(status_code=404, detail="Ingestion was not found")
+        elif metadata.get("uploaded_by_user_id") != current_user.user_id:
+            raise HTTPException(status_code=404, detail="Ingestion was not found")
+        return ingestion
 
     def require_model():
         if application.state.model_bundle is not None:
@@ -262,7 +538,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
 
     @application.get(f"{app_settings.api_prefix}/model/status", tags=["anomaly-detection"])
-    async def model_status() -> dict[str, object]:
+    async def model_status(
+        current_user: Annotated[StoredUserRecord, Depends(get_current_user)],
+    ) -> dict[str, object]:
+        del current_user
         bundle = require_model()
         return {
             "status": "ready",
@@ -271,7 +550,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         }
 
     @application.get(f"{app_settings.api_prefix}/model/metadata", tags=["anomaly-detection"])
-    async def model_metadata() -> dict[str, object]:
+    async def model_metadata(
+        current_user: Annotated[StoredUserRecord, Depends(get_current_user)],
+    ) -> dict[str, object]:
+        del current_user
         bundle = require_model()
         return {
             key: bundle.metadata[key]
@@ -293,7 +575,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         tags=["anomaly-detection"],
         response_model=PredictionBatchResponse,
     )
-    async def model_predictions() -> PredictionBatchResponse:
+    async def model_predictions(
+        current_user: Annotated[StoredUserRecord, Depends(get_current_user)],
+    ) -> PredictionBatchResponse:
         bundle = require_model()
         feature_path = storage.resolve_path("processed", "processed_features.csv")
         try:
@@ -329,10 +613,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 status_code=500,
                 detail="Anomaly prediction failed",
             ) from None
+        allowed_farms = set(current_user.authorized_farm_ids)
+        scoped_predictions = [
+            prediction
+            for prediction in predictions
+            if prediction["farm_id"] in allowed_farms
+        ]
         return PredictionBatchResponse(
             model_version=str(bundle.metadata["model_version"]),
-            prediction_count=len(predictions),
-            predictions=predictions,
+            prediction_count=len(scoped_predictions),
+            predictions=scoped_predictions,
         )
 
     @application.post(
@@ -342,7 +632,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     async def create_investigation(
         investigation_request: InvestigationRequest,
+        current_user: Annotated[
+            StoredUserRecord,
+            Depends(require_roles("farm_admin", "farm_operator")),
+        ],
     ) -> InvestigationResponse | JSONResponse:
+        require_farm_access(investigation_request.farm.farm_id, current_user)
         try:
             result = await run_in_threadpool(
                 investigate,

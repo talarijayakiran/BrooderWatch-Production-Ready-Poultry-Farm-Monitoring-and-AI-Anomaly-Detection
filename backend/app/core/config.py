@@ -36,8 +36,17 @@ class Settings(BaseSettings):
         exclude=True,
         repr=False,
     )
+    jwt_secret_key: SecretStr | None = Field(
+        default=None,
+        exclude=True,
+        repr=False,
+    )
+    jwt_algorithm: Literal["HS256"] = "HS256"
+    jwt_access_token_expire_minutes: int = Field(default=30, ge=1, le=120)
+    jwt_issuer: str = Field(default="brooderwatch", min_length=1, max_length=64)
+    jwt_audience: str = Field(default="brooderwatch-api", min_length=1, max_length=64)
 
-    @field_validator("app_name", "app_version")
+    @field_validator("app_name", "app_version", "jwt_issuer", "jwt_audience")
     @classmethod
     def reject_blank_values(cls, value: str) -> str:
         if not value.strip():

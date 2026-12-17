@@ -3,7 +3,7 @@ import io
 import json
 
 import pytest
-from fastapi.testclient import TestClient
+from fastapi.testclient import TestClient as _RawTestClient
 
 from backend.app.core.config import Settings
 from backend.app.main import create_app
@@ -13,6 +13,13 @@ from backend.app.services.csv_ingestion import (
     validate_csv,
 )
 from backend.app.services.storage import LocalFileStorage
+from tests.backend._auth_helpers import TEST_JWT_SECRET, authenticated_client
+
+
+def TestClient(app, **kwargs):
+    if kwargs:
+        return _RawTestClient(app, **kwargs)
+    return authenticated_client(app)
 
 
 def make_test_app(storage_root, max_upload_size_bytes=10 * 1024 * 1024):
@@ -21,6 +28,7 @@ def make_test_app(storage_root, max_upload_size_bytes=10 * 1024 * 1024):
         storage_root=storage_root,
         model_artifact_path=storage_root.parent / "missing-model.joblib",
         max_upload_size_bytes=max_upload_size_bytes,
+        jwt_secret_key=TEST_JWT_SECRET,
         _env_file=None,
     )
     return create_app(settings)

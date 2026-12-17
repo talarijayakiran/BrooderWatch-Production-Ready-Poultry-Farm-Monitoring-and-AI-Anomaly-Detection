@@ -5,10 +5,17 @@ import shutil
 import numpy as np
 import pandas as pd
 import pytest
-from fastapi.testclient import TestClient
+from fastapi.testclient import TestClient as _RawTestClient
 
 from backend.app.core.config import Settings
 from backend.app.main import create_app
+from tests.backend._auth_helpers import TEST_JWT_SECRET, authenticated_client
+
+
+def TestClient(app, **kwargs):
+    if kwargs:
+        return _RawTestClient(app, **kwargs)
+    return authenticated_client(app)
 from backend.app.services.anomaly_detection import (
     EXPECTED_FEATURE_ARTIFACT_COLUMNS,
     FEATURE_COLUMNS,
@@ -439,6 +446,7 @@ def create_api_app(root: Path, model_source: Path | None) -> tuple[object, Path]
         environment="test",
         storage_root=storage_root,
         model_artifact_path=model_path,
+        jwt_secret_key=TEST_JWT_SECRET,
         _env_file=None,
     )
     return create_app(settings), storage_root

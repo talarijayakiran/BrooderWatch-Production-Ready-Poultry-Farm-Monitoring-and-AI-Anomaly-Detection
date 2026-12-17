@@ -1,7 +1,10 @@
+import os
+import platform
 from pathlib import Path
 
 import pytest
 
+from backend.app.services.auth import UserStore, UserStoreError
 from backend.app.services.storage import LocalFileStorage
 
 
@@ -75,3 +78,64 @@ def test_missing_file_is_reported_as_not_existing(tmp_path):
     storage = LocalFileStorage(tmp_path / "storage")
 
     assert storage.exists("uploads", "missing.csv") is False
+
+
+def test_auth_directory_permission_failure_is_surfaced(tmp_path, monkeypatch):
+    storage = LocalFileStorage(tmp_path / "storage")
+    monkeypatch.setattr(platform, "system", lambda: "Linux")
+
+    def fail_auth_directory_chmod(path, mode):
+        del mode
+        if Path(path) == storage.auth_root:
+            raise PermissionError("permission denied")
+
+    monkeypatch.setattr(os, "chmod", fail_auth_directory_chmod)
+
+    with pytest.raises(PermissionError):
+        storage.ensure_directories()
+
+
+def test_auth_file_permission_failure_prevents_persisting_plain_write(tmp_path, monkeypatch):
+    storage = LocalFileStorage(tmp_path / "storage")
+    storage.ensure_directories()
+    monkeypatch.setattr(platform, "system", lambda: "Linux")
+
+    def fail_auth_file_chmod(path, mode):
+        del mode
+        if Path(path).name == "users.json":
+            raise PermissionError("permission denied")
+
+    monkeypatch.setattr(os, "chmod", fail_auth_file_chmod)
+
+    with pytest.raises(PermissionError):
+        storage.write_bytes("auth", "users.json", b"sensitive")
+
+    assert not (storage.auth_root / "users.json").exists()
+
+
+def test_atomic_auth_permission_failure_is_mapped_to_user_store_failure(
+    tmp_path,
+    monkeypatch,
+):
+    storage = LocalFileStorage(tmp_path / "storage")
+    storage.ensure_directories()
+    store = UserStore(storage)
+    monkeypatch.setattr(platform, "system", lambda: "Linux")
+
+    def fail_temporary_file_chmod(path, mode):
+        del mode
+        if str(path).endswith(".tmp"):
+            raise PermissionError("permission denied")
+
+    monkeypatch.setattr(os, "chmod", fail_temporary_file_chmod)
+
+    with pytest.raises(UserStoreError):
+        store.create_user(
+            username="secure-user",
+            password="SecurePassword1234",
+            role="farm_viewer",
+            authorized_farm_ids=["FARM-001"],
+        )
+
+    assert not (storage.auth_root / "users.json").exists()
+    assert list(storage.auth_root.glob("*.tmp")) == []

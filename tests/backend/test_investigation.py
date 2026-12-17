@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from fastapi.testclient import TestClient
+from fastapi.testclient import TestClient as _RawTestClient
 from google.genai import _interactions_errors as genai_interaction_errors
 from google.genai import errors as genai_errors
 from google.genai import interactions as genai_interactions
@@ -13,6 +13,13 @@ from backend.app import main
 from backend.app.core.config import PROJECT_ROOT, Settings
 from backend.app.main import create_app
 from backend.app.services import investigation
+from tests.backend._auth_helpers import TEST_JWT_SECRET, authenticated_client
+
+
+def TestClient(app, **kwargs):
+    if kwargs:
+        return _RawTestClient(app, **kwargs)
+    return authenticated_client(app)
 from backend.app.services.investigation import (
     InvestigationFailure,
     InvestigationRequest,
@@ -981,6 +988,7 @@ def make_app(storage_root):
             environment="test",
             storage_root=storage_root,
             model_artifact_path=storage_root.parent / "missing-model.joblib",
+            jwt_secret_key=TEST_JWT_SECRET,
             _env_file=None,
         )
     )
@@ -993,6 +1001,7 @@ def test_investigation_endpoint_success_and_missing_credentials(monkeypatch, tmp
             storage_root=tmp_path / "success-storage",
             model_artifact_path=tmp_path / "missing-model.joblib",
             gemini_api_key="test-secret-key",
+            jwt_secret_key=TEST_JWT_SECRET,
             _env_file=None,
         )
     )
@@ -1025,6 +1034,7 @@ def test_investigation_endpoint_success_and_missing_credentials(monkeypatch, tmp
             storage_root=tmp_path / "missing-key-storage",
             model_artifact_path=tmp_path / "missing-model-2.joblib",
             gemini_api_key=None,
+            jwt_secret_key=TEST_JWT_SECRET,
             _env_file=None,
         )
     )
@@ -1106,6 +1116,7 @@ def test_gemini_key_is_not_exposed_in_api_response_or_logs(monkeypatch, tmp_path
             storage_root=tmp_path / "storage",
             model_artifact_path=tmp_path / "missing-model.joblib",
             gemini_api_key=secret,
+            jwt_secret_key=TEST_JWT_SECRET,
             _env_file=None,
         )
     )

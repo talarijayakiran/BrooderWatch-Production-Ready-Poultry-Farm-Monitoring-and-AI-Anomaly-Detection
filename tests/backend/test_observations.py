@@ -2,11 +2,18 @@ import csv
 import io
 import json
 
-from fastapi.testclient import TestClient
+from fastapi.testclient import TestClient as _RawTestClient
 
 from backend.app.core.config import Settings
 from backend.app.main import create_app
 from backend.app.services.csv_ingestion import PRIMARY_COLUMNS
+from tests.backend._auth_helpers import TEST_JWT_SECRET, authenticated_client
+
+
+def TestClient(app, **kwargs):
+    if kwargs:
+        return _RawTestClient(app, **kwargs)
+    return authenticated_client(app)
 
 
 def make_row(**changes):
@@ -53,6 +60,7 @@ def make_test_app(storage_root):
         environment="test",
         storage_root=storage_root,
         model_artifact_path=storage_root.parent / "missing-model.joblib",
+        jwt_secret_key=TEST_JWT_SECRET,
         _env_file=None,
     )
     return create_app(settings)
