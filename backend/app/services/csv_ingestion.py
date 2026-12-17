@@ -491,6 +491,12 @@ def _validate_record_values(
             )
 
 
+def has_valid_observation_values(record: dict[str, str]) -> bool:
+    reasons: list[dict[str, int | str | None]] = []
+    _validate_record_values([(2, record)], reasons)
+    return not reasons
+
+
 def _validate_relationship(
     row_number: int,
     left: str,

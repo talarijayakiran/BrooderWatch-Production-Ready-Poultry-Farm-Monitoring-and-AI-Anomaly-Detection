@@ -1,9 +1,11 @@
 from contextlib import asynccontextmanager
 from collections.abc import AsyncGenerator
+from datetime import date
 import logging
+from typing import Annotated, Literal
 import uuid
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Path as PathParam, Query, UploadFile
 from fastapi.responses import JSONResponse
 import pandas as pd
 from starlette.concurrency import run_in_threadpool
@@ -25,6 +27,13 @@ from .services.investigation import (
     InvestigationRequest,
     InvestigationResponse,
     investigate,
+)
+from .services.observations import (
+    FarmListResponse,
+    FlockListResponse,
+    ObservationPage,
+    ObservationReadError,
+    ObservationReader,
 )
 from .services.storage import LocalFileStorage
 
@@ -98,6 +107,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app_settings = settings or Settings()
     configure_logging(app_settings.log_level)
     storage = LocalFileStorage(app_settings.storage_root)
+    observation_reader = ObservationReader(app_settings.storage_root)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
@@ -149,6 +159,59 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "application": app_settings.app_name,
             "version": app_settings.app_version,
         }
+
+    @application.get(
+        f"{app_settings.api_prefix}/farms",
+        tags=["observations"],
+        response_model=FarmListResponse,
+    )
+    def list_farms() -> FarmListResponse:
+        try:
+            return observation_reader.list_farms()
+        except ObservationReadError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.detail) from None
+
+    @application.get(
+        f"{app_settings.api_prefix}/farms/{{farm_id}}/flocks",
+        tags=["observations"],
+        response_model=FlockListResponse,
+    )
+    def list_flocks(
+        farm_id: Annotated[str, PathParam(min_length=1, max_length=128)],
+    ) -> FlockListResponse:
+        try:
+            return observation_reader.list_flocks(farm_id)
+        except ObservationReadError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.detail) from None
+
+    @application.get(
+        f"{app_settings.api_prefix}/farms/{{farm_id}}/observations",
+        tags=["observations"],
+        response_model=ObservationPage,
+    )
+    def list_farm_observations(
+        farm_id: Annotated[str, PathParam(min_length=1, max_length=128)],
+        flock_id: Annotated[str, Query(min_length=1, max_length=128)],
+        source_id: str | None = Query(default=None, max_length=64),
+        start_date: date | None = Query(default=None),
+        end_date: date | None = Query(default=None),
+        limit: Annotated[int, Query(ge=1, le=200)] = 50,
+        offset: Annotated[int, Query(ge=0, le=10_000)] = 0,
+        sort: Literal["asc", "desc"] = "desc",
+    ) -> ObservationPage:
+        try:
+            return observation_reader.list_observations(
+                farm_id,
+                flock_id,
+                source_id=source_id,
+                start_date=start_date,
+                end_date=end_date,
+                limit=limit,
+                offset=offset,
+                sort=sort,
+            )
+        except ObservationReadError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.detail) from None
 
     @application.post(
         f"{app_settings.api_prefix}/ingestions",
