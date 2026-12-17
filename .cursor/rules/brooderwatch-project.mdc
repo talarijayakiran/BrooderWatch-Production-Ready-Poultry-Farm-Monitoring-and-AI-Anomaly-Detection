@@ -1,0 +1,46 @@
+---
+description: Permanent project constraints and controlled execution rules for BrooderWatch
+alwaysApply: true
+---
+
+# BrooderWatch project rules
+
+## Project identity and approved constraints
+
+- Product: BrooderWatch, a production-oriented poultry farm monitoring and anomaly detection platform.
+- Backend: Python 3.12.9 and FastAPI.
+- Frontend: React, Vite, and TypeScript.
+- Data processing: Pandas and NumPy.
+- Anomaly detection: Scikit-learn Isolation Forest.
+- Risk assessment: deterministic business rules.
+- AI investigation: restricted Gemini integration grounded only in available evidence.
+- Authentication: JWT and Argon2.
+- Initial storage: controlled file-based storage.
+- Deployment target: Docker Compose, Nginx, and AWS EC2.
+- Cloud storage: EBS and private S3.
+- Monitoring: CloudWatch.
+- Workspace: `E:\BrooderWatch`. Existing Docker storage remains on `C:` for now.
+- Do not add paid SaaS, a paid vector database, or unnecessary AWS services.
+
+The approved exclusions are PostgreSQL, Redis, RDS, EKS, ECS, Kubernetes, NAT Gateway, microservices, multi-agent runtime orchestration, disease diagnosis, medication recommendations, and equipment control. Do not introduce an excluded technology or capability through implementation, documentation, or an implied dependency.
+
+## Execution controls
+
+1. Execute only the task and phase explicitly authorized by the user. Do not start the next phase without explicit user approval.
+2. Inspect the repository, relevant files, branch, and worktree before modifying anything.
+3. Keep changes within the authorized scope. Do not modify unrelated files, projects, or user changes.
+4. Do not install dependencies, run destructive commands, commit, or push without explicit approval.
+5. Do not silently change a locked architecture or technology decision.
+6. Stop and report an architectural conflict, missing critical requirement, destructive-operation requirement, or approval-dependent choice. Ask for clarification rather than guessing.
+7. Respect unresolved decisions as unresolved. In particular, do not invent the layer-observation schema, the `opening_birds` denominator, a mortality formula, or a reconciliation policy. These require a decision in Phase 00 Step 00.3.
+8. Test every implemented change with the smallest relevant available validation. Report what actually ran and its result; never claim an unexecuted test passed.
+9. Do not describe planned or unimplemented behavior as complete or operational.
+10. After verification, recommend a clear, scoped Git commit message. Do not create the commit or push automatically.
+
+## Engineering expectations
+
+- Prefer small, reviewable, type-safe changes that follow the repository's established patterns.
+- Preserve existing behavior and unrelated work.
+- Document design intent separately from implementation status, and label approved decisions, proposals, and unresolved questions.
+- Do not fabricate data contracts, API endpoints, performance results, test evidence, or security guarantees.
+- Use evidence-based explanations. For the restricted Gemini investigator, document that generated analysis must remain bounded by available evidence; do not imply diagnosis or operational control.

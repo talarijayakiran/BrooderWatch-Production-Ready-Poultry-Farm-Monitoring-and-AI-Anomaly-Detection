@@ -1,0 +1,26 @@
+{
+  "benchmark_version": "expanded_v1",
+  "duration_days": 365,
+  "farm_count": 4,
+  "feature_contract_version": "1.0",
+  "flocks_per_farm": 2,
+  "generator_version": "1.0.0",
+  "observation_frequency": "daily",
+  "partition_fractions": {
+    "holdout": 0.2,
+    "train": 0.6,
+    "validation": 0.2
+  },
+  "random_seed": 42017,
+  "scenario_instances_per_type_per_partition": 3,
+  "scenario_types": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "E"
+  ],
+  "schema_version": "primary-observation-24-v1",
+  "start_date": "2025-01-01",
+  "synthetic_data_disclaimer": "Entirely synthetic generated observations; not real poultry-farm measurements and not evidence of real-farm performance."
+}

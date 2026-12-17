@@ -1,0 +1,12 @@
+fastapi
+uvicorn
+pydantic-settings
+python-multipart
+pandas
+numpy
+scikit-learn
+joblib
+PyJWT
+pwdlib[argon2]
+python-dotenv
+google-genai>=3,<4
