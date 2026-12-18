@@ -1,4 +1,4 @@
-﻿# Python environments, bytecode, and caches
+# Python environments, bytecode, and caches
 .venv/
 venv/
 __pycache__/
@@ -61,14 +61,15 @@ data/benchmarks/expanded_v1/configs/*
 !data/benchmarks/expanded_v1/configs/generation_config.json
 
 # Generated model artifacts
-models/
+models/*
+!models/isolation_forest.joblib
 
 # Local review outputs
 /phase*_*.txt
 
 data/benchmarks/expanded_v1/splits/
 
-# Local authentication state — never commit account records
+# Local authentication state � never commit account records
 data/auth/
 
 # Root-level demo and runtime exports
