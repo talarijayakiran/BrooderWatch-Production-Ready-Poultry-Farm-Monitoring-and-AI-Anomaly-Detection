@@ -54,3 +54,63 @@ This document records observed validation evidence. A planned test is not a resu
 | Date | Phase / step | Command or check | Result | Evidence / limitations |
 |---|---|---|---|---|
 | YYYY-MM-DD | Phase NN, Step NN.N | Exact command/check | Passed / failed / blocked / not run | Observed output and scope |
+
+## Phase 07B — Ingestion-to-prediction workflow
+
+**Execution date:** 2026-12-18
+**Scope:** Phase 07B implementation and regression validation. Phase 07B-2 changes were preserved. No dependency was installed, and no commit or push was performed.
+
+| Check | Result | Evidence / notes |
+|---|---|---|
+| Full backend suite | Passed | `.venv\Scripts\python.exe -m pytest tests\backend` — **238 passed, 1 skipped in 192.54s**. |
+| Focused new and existing observation/run tests | Passed | `pytest tests/backend/test_prediction_runs.py tests/backend/test_prediction_run_api.py tests/backend/test_observations.py` — **55 passed in 21.59s**. |
+| Frontend production build | Passed | `npm run build` in `frontend`; Vite completed and emitted the production build. |
+| Frontend lint | Passed | `npm run lint` in `frontend`; no warnings reported. |
+| Frontend tests | Passed | `node --experimental-strip-types --test tests/*.test.ts` in `frontend` — **9 passed, 0 failed**. |
+| Asia/Kolkata timezone resolution | Passed | Current Windows Python environment resolved `ZoneInfo("Asia/Kolkata")`; no timezone package was installed. |
+| Git whitespace validation | Passed | `git diff --check` returned no errors. |
+| Commit/push | Not performed | Explicitly excluded from this task. |
+
+The single skipped backend test remains skipped by the existing suite. No other test failures were observed.
+
+## Phase 07B acceptance corrections
+
+**Execution date:** 2026-12-18
+**Scope:** Broiler prediction guard, configuration-root/candidate symlink containment, persisted prediction artifact integrity, and directly related tests/docs. No dependency was installed and no commit or push was performed.
+
+| Check | Result | Evidence / notes |
+|---|---|---|
+| Targeted ingestion/prediction tests | Passed | `.\.venv\Scripts\python.exe -m pytest tests\backend\test_observations.py tests\backend\test_prediction_runs.py tests\backend\test_prediction_run_api.py -v` — **79 passed, 2 skipped in 28.16s**. The two configuration symlink tests skipped because this Windows environment did not permit symlink creation. |
+| Full backend suite | Passed | `.\.venv\Scripts\python.exe -m pytest tests\backend -v` — **262 passed, 3 skipped in 202.28s**. The skipped tests are the two new configuration symlink tests and existing storage symlink test; Windows did not permit directory/file symlink creation. |
+| Frontend production build | Passed | `npm run build` in `frontend`; TypeScript build passed and Vite built 59 modules in 481ms. |
+| Frontend lint | Passed | `npm run lint` in `frontend`; exit code 0, no warnings. |
+| Frontend tests | Passed | `node --experimental-strip-types --test tests/*.test.ts` in `frontend` — **9 passed, 0 failed, 0 skipped**. These cover the API client and presentation-state helper. No React component test library/renderer exists in the installed project dependencies, so no component-level tests were added. |
+| Git whitespace validation | Passed | `git diff --check` returned no errors after the corrections and documentation updates. |
+| Symlink containment runtime verification | Not verified on this host | The new candidate-file and configuration-root symlink tests are active on platforms where symlinks can be created. Both were skipped on this Windows host; their behavior still requires execution in a symlink-capable environment before treating that specific runtime check as verified. |
+| Symlink skip reason | Confirmed | `.\.venv\Scripts\python.exe -m pytest tests\backend\test_prediction_runs.py tests\backend\test_storage.py -k symlink -rs` — **3 skipped, 58 deselected in 6.32s**. The two new tests report `This platform does not permit creating the required symlink: OSError`; the existing storage test reports the Windows directory-symlink restriction. |
+| Protected assets and dependencies | Passed | Git status showed no changes to `.env`, `.vscode/settings.json`, datasets, models, or existing synthetic configurations. No dependency installation or manifest change occurred. |
+
+No backend or frontend test failures occurred. The symlink tests were not counted as passing.
+
+## Phase 07 MVP response workflows and final integration verification
+
+**Execution date:** 2026-12-18
+
+**Scope:** Connected the production/anomaly and AI investigation/response pages to existing APIs and added persistent investigation, incident, notification, and audit workflows. Existing Phase 07B changes and current local admin data were preserved. No dependency was installed; no commit or push was performed.
+
+| Check | Result | Evidence / notes |
+|---|---|---|
+| Synthetic observation date range | Passed | Read-only inspection: 215 records, earliest `2025-05-01T09:00:00+00:00`, latest `2025-12-01T09:00:00+00:00`; all source timestamps carry UTC `+00:00`. Existing backend tests cover inclusive date filtering, empty ranges, invalid ranges, and source/farm/flock selection. |
+| Response-workflow backend tests | Passed | `\.venv\Scripts\python.exe -m pytest tests\backend\test_response_workflow.py tests\backend\test_response_workflow_api.py -v` â€” **10 passed in 9.48s**. Covers lifecycle, persistence, recovery, evidence, incident transitions, notifications, audit, role/farm scoping, missing/corrupt storage, and provider failure. |
+| Full backend suite | Passed with platform skips | `\.venv\Scripts\python.exe -m pytest tests\backend -v` â€” **272 passed, 3 skipped in 201.74s**. All three skips are symlink creation cases on Windows. |
+| Linux symlink security tests | Passed | `wsl.exe -d Ubuntu --cd /mnt/e/BrooderWatch -- /home/talari/.venvs/brooderwatch/bin/python -m pytest tests/backend/test_prediction_runs.py tests/backend/test_storage.py -k symlink -v -rs` â€” **3 passed, 62 deselected in 9.30s**. The storage test calls `storage.ensure_directories()` before creating its symlink. |
+| Frontend production build | Passed | `npm.cmd run build` in `frontend`; TypeScript succeeded and Vite built 64 modules in 459ms. `npm.cmd` was used because PowerShell script execution blocks the `npm.ps1` shim. |
+| Frontend lint | Passed | `npm.cmd run lint` in `frontend`; exit code 0, no lint output beyond the script banner. |
+| Frontend tests | Passed | `node --experimental-strip-types --test tests/*.test.ts` in `frontend` â€” **13 passed, 0 failed, 0 skipped** in 328.84ms. Covers auth/prediction API clients and investigation, incident, and notification state helpers. No component-test dependency was added. |
+| Isolated live backend HTTP | Partial | Backend started with a temporary storage root populated from copies of the existing synthetic input/config files; the existing model artifact loaded. `/api/v1/health`: **200**; `/openapi.json`: **200**; unauthenticated `/api/v1/farms`: **401**; valid-shaped login probe: **503**. No project observation, auth, or prediction records were changed. |
+| Frontend and proxy HTTP | Passed for unauthenticated paths | Vite page on automatically selected `localhost:5174`: **200**; Vite `/api/v1/health` proxy: **200**; proxied protected farm list: **401**. An existing Vite-related Node process occupied the default port; it was not stopped. Only the Vite process started for this check was stopped. This was HTTP-level verification, not browser automation. |
+| Live authentication blocker | Confirmed | Runtime startup logged that JWT signing configuration was unavailable. `.env` was checked for variable names/presence only: expected `BROODERWATCH_JWT_SECRET_KEY` and bare `JWT_SECRET_KEY` were absent; no values were printed. Login returned **503**, so the provisioned admin could not be used for a live sign-in in this verification. No configuration was changed. |
+| Live prediction/Gemini/incident workflow | Not run against project data | No accepted CSV ingestion exists in configured local storage. The authenticated end-to-end workflow was exercised by temporary-storage API tests with a test model bundle and mocked investigation success/failure. A live Gemini request was not made. |
+| Git whitespace and protected paths | Passed | Final `git diff --check` returned exit code 0. `git status` showed no changes to `.env`, `.vscode/settings.json`, model artifacts, dataset/configuration paths, or the Windows `.venv`. The pre-existing untracked `data/auth/users.json` provisioning file was left untouched. |
+
+Implementation and automated verification are complete, but live acceptance remains conditional on valid local JWT signing configuration and an accepted CSV ingestion with verified farm/flock configuration. Phase 08 was not started.

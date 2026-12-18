@@ -215,6 +215,7 @@ METADATA_COLUMNS = (
     "placement_date",
 )
 OUTPUT_COLUMNS = (*METADATA_COLUMNS, *FEATURE_COLUMNS)
+FEATURE_CONTRACT_VERSION = "1.0"
 
 
 def engineer_features(
@@ -278,7 +279,7 @@ def engineer_features(
     zero_live_birds = numeric["live_birds"].eq(0)
     zero_eggs = numeric["eggs_collected"].eq(0)
     report: dict[str, object] = {
-        "feature_contract_version": "1.0",
+        "feature_contract_version": FEATURE_CONTRACT_VERSION,
         "input_observation_count": len(observations),
         "output_observation_count": len(features),
         "generated_feature_count": len(FEATURE_COLUMNS),

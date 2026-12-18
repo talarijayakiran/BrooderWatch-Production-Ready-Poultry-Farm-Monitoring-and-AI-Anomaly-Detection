@@ -470,6 +470,72 @@ def test_raw_sdk_response_ignores_invalid_optional_usage_and_validates_text(
     assert "test-key" not in caplog.text
 
 
+@pytest.mark.parametrize(
+    ("response", "expected_diagnostic"),
+    [
+        ([], "response_not_object"),
+        (
+            {"status": "in_progress", "steps": []},
+            "interaction_not_completed",
+        ),
+        (
+            {"status": "completed"},
+            "steps_missing_or_invalid",
+        ),
+        (
+            {"status": "completed", "steps": ["invalid-step"]},
+            "step_invalid",
+        ),
+        (
+            {
+                "status": "completed",
+                "steps": [
+                    {"type": "model_output", "content": ["invalid-content"]}
+                ],
+            },
+            "content_invalid",
+        ),
+        (
+            {
+                "status": "completed",
+                "steps": [
+                    {
+                        "type": "model_output",
+                        "content": [{"type": "text", "text": 123}],
+                    }
+                ],
+            },
+            "text_invalid",
+        ),
+    ],
+)
+def test_malformed_gemini_interaction_logs_safe_diagnostic(
+    monkeypatch,
+    caplog,
+    response,
+    expected_diagnostic,
+):
+    with pytest.raises(InvestigationFailure) as failure:
+        execute_with_sdk_response(monkeypatch, response)
+
+    assert failure.value.code == "invalid_provider_response"
+    assert f"diagnostic={expected_diagnostic}" in caplog.text
+    assert "model=gemini-test" in caplog.text
+    assert "test-key" not in caplog.text
+
+
+def test_empty_gemini_text_remains_invalid_provider_output(
+    monkeypatch,
+    caplog,
+):
+    with pytest.raises(InvestigationFailure) as failure:
+        execute_with_sdk_response(monkeypatch, sdk_response(""))
+
+    assert failure.value.code == "invalid_provider_output"
+    assert "application validation" in caplog.text
+    assert "test-key" not in caplog.text
+
+
 def test_synthetic_sdk_valid_response_with_invalid_json_is_application_failure(
     monkeypatch,
     caplog,

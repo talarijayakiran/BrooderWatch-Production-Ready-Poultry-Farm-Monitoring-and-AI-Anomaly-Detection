@@ -325,6 +325,68 @@ class ObservationReader:
             observations=page[offset:page_end],
         )
 
+    def read_ingestion_batch(self, ingestion_id: str) -> list[ObservationRecord]:
+        """Return every validated observation from one accepted ingestion."""
+        try:
+            canonical_id = str(uuid.UUID(ingestion_id))
+        except (ValueError, AttributeError, TypeError):
+            raise ObservationSourceNotFound() from None
+        if canonical_id != ingestion_id:
+            raise ObservationSourceNotFound()
+
+        source_id = f"ingestion:{canonical_id}"
+        source = self._discover_sources(canonical_id).get(source_id)
+        if source is None:
+            raise ObservationSourceNotFound()
+
+        records = self._read_ingestion_records(source)
+        return sorted(records, key=_record_sort_key)
+
+    def read_ingestion_history(
+        self,
+        target_records: list[ObservationRecord],
+    ) -> list[ObservationRecord]:
+        """Return accepted, same-flock ingestion records useful before the target."""
+        if not target_records:
+            raise ObservationSourceUnavailable()
+        target_source_ids = {record.source_id for record in target_records}
+        identities = {(record.farm_id, record.flock_id) for record in target_records}
+        record_ids = [record.record_id for record in target_records]
+        if (
+            len(target_source_ids) != 1
+            or not next(iter(target_source_ids)).startswith("ingestion:")
+            or len(identities) != 1
+            or len(record_ids) != len(set(record_ids))
+        ):
+            raise ObservationSourceUnavailable()
+
+        farm_id, flock_id = next(iter(identities))
+        target_cutoff = max(
+            record.recorded_at.astimezone(timezone.utc) for record in target_records
+        )
+        target_source_id = next(iter(target_source_ids))
+        sources = self._discover_sources(include_synthetic_base=False)
+        history: list[ObservationRecord] = []
+        for source in sources.values():
+            if source.source_id == target_source_id:
+                continue
+            for record in self._read_ingestion_records(source):
+                if (
+                    record.farm_id == farm_id
+                    and record.flock_id == flock_id
+                    and record.recorded_at.astimezone(timezone.utc) <= target_cutoff
+                ):
+                    history.append(record)
+        return sorted(history, key=_record_sort_key)
+
+    def _read_ingestion_records(self, source: _Source) -> list[ObservationRecord]:
+        records = list(self._records(source))
+        identities = {(record.farm_id, record.flock_id) for record in records}
+        record_ids = [record.record_id for record in records]
+        if len(identities) > 1 or len(record_ids) != len(set(record_ids)):
+            raise ObservationSourceUnavailable()
+        return records
+
     def _catalog(self) -> tuple[dict[str, _Farm], dict[str, _Source]]:
         sources = self._discover_sources()
         farms: dict[str, _Farm] = {}
@@ -402,15 +464,29 @@ class ObservationReader:
             raise ObservationSourceUnavailable() from None
         return farms, sources
 
-    def _discover_sources(self) -> dict[str, _Source]:
+    def _discover_sources(
+        self,
+        ingestion_id: str | None = None,
+        *,
+        include_synthetic_base: bool = True,
+    ) -> dict[str, _Source]:
         sources: dict[str, _Source] = {}
         base_path = self.root / "raw" / "layer_observations.csv"
-        if base_path.exists():
+        if ingestion_id is None and include_synthetic_base and base_path.exists():
             sources["synthetic-base"] = self._load_base_source(base_path)
 
         ingestion_root = self.root / "processed" / "ingestions"
         if ingestion_root.exists():
-            for metadata_path in sorted(ingestion_root.glob("*/metadata.json")):
+            metadata_paths = (
+                [ingestion_root / ingestion_id / "metadata.json"]
+                if ingestion_id is not None
+                else sorted(ingestion_root.glob("*/metadata.json"))
+            )
+            for metadata_path in metadata_paths:
+                if not metadata_path.exists():
+                    if ingestion_id is not None and metadata_path.parent.exists():
+                        raise ObservationSourceUnavailable()
+                    continue
                 folder_id = metadata_path.parent.name
                 try:
                     canonical_id = str(uuid.UUID(folder_id))
@@ -444,7 +520,7 @@ class ObservationReader:
                     path=validated_path,
                 )
 
-        if not sources:
+        if not sources and ingestion_id is None:
             raise ObservationSourceUnavailable()
         return sources
 

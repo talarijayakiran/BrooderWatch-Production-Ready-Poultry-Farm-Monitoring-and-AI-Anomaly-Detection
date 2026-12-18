@@ -465,26 +465,28 @@ Provider = Callable[[str, dict[str, object], str, str, float, int], str]
 
 
 class InvalidProviderResponse(Exception):
-    pass
+    def __init__(self, diagnostic: str) -> None:
+        super().__init__(diagnostic)
+        self.diagnostic = diagnostic
 
 
 def _extract_interaction_text(response_data: object) -> str:
     if not isinstance(response_data, dict):
-        raise InvalidProviderResponse("Gemini response must be an object")
+        raise InvalidProviderResponse("response_not_object")
 
     status = response_data.get("status")
     if status != "completed":
-        raise InvalidProviderResponse("Gemini interaction did not complete")
+        raise InvalidProviderResponse("interaction_not_completed")
 
     steps = response_data.get("steps")
     if not isinstance(steps, list):
-        raise InvalidProviderResponse("Gemini response steps are missing")
+        raise InvalidProviderResponse("steps_missing_or_invalid")
 
     text_parts: list[str] = []
     collecting = False
     for step in reversed(steps):
         if not isinstance(step, dict):
-            raise InvalidProviderResponse("Gemini response step is invalid")
+            raise InvalidProviderResponse("step_invalid")
         step_type = step.get("type")
         if step_type == "user_input":
             break
@@ -501,12 +503,12 @@ def _extract_interaction_text(response_data: object) -> str:
         should_stop = False
         for item in reversed(content):
             if not isinstance(item, dict):
-                raise InvalidProviderResponse("Gemini response content is invalid")
+                raise InvalidProviderResponse("content_invalid")
             if item.get("type") == "text":
                 collecting = True
                 text = item.get("text")
                 if not isinstance(text, str):
-                    raise InvalidProviderResponse("Gemini response text is invalid")
+                    raise InvalidProviderResponse("text_invalid")
                 text_parts.append(text)
             elif collecting:
                 should_stop = True
@@ -833,9 +835,11 @@ def investigate(
             "network_error",
             "Gemini could not be reached",
         ) from None
-    except InvalidProviderResponse:
+    except InvalidProviderResponse as exc:
         logger.warning(
-            "Google Gemini returned an invalid interaction response (model=%s)",
+            "Google Gemini returned an invalid interaction response "
+            "(diagnostic=%s model=%s)",
+            exc.diagnostic,
             selected_model,
         )
         raise InvestigationFailure(

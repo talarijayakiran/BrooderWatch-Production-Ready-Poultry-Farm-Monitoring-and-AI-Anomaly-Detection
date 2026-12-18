@@ -439,6 +439,42 @@ class UserStore:
         logger.info("Updated user account (user_id=%s role=%s is_active=%s)", updated.user_id, updated.role, updated.is_active)
         return updated
 
+    def reset_farm_admin_password(
+        self,
+        username: str,
+        password: str,
+        *,
+        required_farm_id: str,
+    ) -> StoredUserRecord:
+        """Reset an existing scoped farm admin password from a local operator tool."""
+        normalized_username = normalize_username(username)
+        with self._lock:
+            records = self._read_records_unlocked()
+            index = next(
+                (i for i, record in enumerate(records) if record.username == normalized_username),
+                None,
+            )
+            if index is None:
+                raise UserNotFoundError()
+
+            current = records[index]
+            if current.role != "farm_admin" or required_farm_id not in current.authorized_farm_ids:
+                raise InvalidUserInputError(
+                    "Password recovery target is not an authorized farm administrator"
+                )
+
+            updated = current.model_copy(
+                update={
+                    "password_hash": hash_password(password),
+                    "token_version": current.token_version + 1,
+                    "updated_at": datetime.now(timezone.utc),
+                }
+            )
+            records[index] = updated
+            self._write_records_unlocked(records)
+        logger.info("Farm admin password recovery completed")
+        return updated
+
     def _read_records_unlocked(self) -> list[StoredUserRecord]:
         if not self.storage.exists("auth", USERS_RELATIVE_PATH):
             return []

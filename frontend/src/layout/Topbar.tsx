@@ -1,10 +1,11 @@
 import { useNavigate } from 'react-router-dom'
-import { Button, ButtonLink } from '../components/ui/Button'
 import { Icon } from '../components/icons/Icon'
+import { Button, ButtonLink } from '../components/ui/Button'
 import { IconButton } from '../components/ui/IconButton'
 import { StatusIndicator } from '../components/ui/StatusIndicator'
 import { useAuth } from '../features/auth/useAuth'
 import { formatRoleLabel } from '../lib/api/auth'
+import { NotificationMenu } from './NotificationMenu'
 
 const pageTitles: Record<string, string> = {
   '/app/overview': 'Overview',
@@ -48,9 +49,7 @@ export function Topbar({ pathname, onMenuClick, menuOpen }: TopbarProps) {
           <Icon name="farm" size={16} />
           Farm selection is page-specific
         </span>
-        <IconButton disabled label="Notifications are unavailable until a notification service is implemented">
-          <Icon name="bell" size={18} />
-        </IconButton>
+        <NotificationMenu />
         {user ? (
           <>
             <StatusIndicator

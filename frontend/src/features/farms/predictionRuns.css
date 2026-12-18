@@ -1,0 +1,95 @@
+.prediction-run-card {
+  display: grid;
+  gap: 18px;
+  margin-top: 28px;
+}
+
+.prediction-run-card__heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.prediction-run-card__heading h2 {
+  margin: 0;
+  color: var(--color-forest);
+}
+
+.prediction-run-card__description,
+.prediction-run-card__note {
+  margin: 0;
+  color: var(--color-muted);
+  line-height: 1.55;
+}
+
+.prediction-run-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+  margin: 0;
+}
+
+.prediction-run-summary > div {
+  padding: 13px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-ivory);
+}
+
+.prediction-run-summary dt {
+  color: var(--color-muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.prediction-run-summary dd {
+  margin: 5px 0 0;
+  color: var(--color-forest);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.prediction-run-results {
+  display: grid;
+  gap: 16px;
+}
+
+.prediction-run-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.prediction-run-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+}
+
+.prediction-run-table th,
+.prediction-run-table td {
+  padding: 11px 13px;
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.prediction-run-table th {
+  color: var(--color-muted);
+  background: var(--color-ivory);
+  font-size: 0.76rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.prediction-run-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+@media (max-width: 580px) {
+  .prediction-run-card__heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}

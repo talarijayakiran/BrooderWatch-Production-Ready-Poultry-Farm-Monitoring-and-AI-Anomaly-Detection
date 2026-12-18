@@ -2,11 +2,17 @@ import csv
 import io
 import json
 
+import pytest
 from fastapi.testclient import TestClient as _RawTestClient
 
 from backend.app.core.config import Settings
 from backend.app.main import create_app
 from backend.app.services.csv_ingestion import PRIMARY_COLUMNS
+from backend.app.services.observations import (
+    ObservationReader,
+    ObservationSourceNotFound,
+    ObservationSourceUnavailable,
+)
 from tests.backend._auth_helpers import TEST_JWT_SECRET, authenticated_client
 
 
@@ -109,6 +115,177 @@ def write_base_source(storage_root, rows):
         ),
         encoding="utf-8",
     )
+
+
+def accepted_batch(tmp_path, rows):
+    storage_root = tmp_path / "storage"
+    app = make_test_app(storage_root)
+    with TestClient(app) as client:
+        response = upload(client, rows)
+    return storage_root, response.json()["metadata"]["ingestion_id"]
+
+
+def overwrite_validated_batch(storage_root, ingestion_id, rows):
+    path = storage_root / "processed" / "ingestions" / ingestion_id / "validated.csv"
+    path.write_bytes(make_csv(rows))
+
+
+def test_read_ingestion_batch_returns_complete_records_and_provenance(tmp_path):
+    storage_root, ingestion_id = accepted_batch(tmp_path, [make_row()])
+
+    records = ObservationReader(storage_root).read_ingestion_batch(ingestion_id)
+
+    assert len(records) == 1
+    assert records[0].record_id == "OBS-001"
+    assert records[0].source_id == f"ingestion:{ingestion_id}"
+    assert records[0].provenance == "csv_import_unverified"
+    assert records[0].synthetic is None
+
+
+def test_read_ingestion_batch_does_not_truncate_at_200(tmp_path):
+    rows = [make_row(record_id=f"OBS-{index:04d}") for index in range(237)]
+    storage_root, ingestion_id = accepted_batch(tmp_path, rows)
+
+    records = ObservationReader(storage_root).read_ingestion_batch(ingestion_id)
+
+    assert len(records) == 237
+    assert {record.record_id for record in records} == {row["record_id"] for row in rows}
+
+
+def test_read_ingestion_batch_rejects_rejected_or_unknown_ids(tmp_path):
+    storage_root, rejected_id = accepted_batch(
+        tmp_path, [make_row(mortality_count="-1")]
+    )
+    reader = ObservationReader(storage_root)
+
+    with pytest.raises(ObservationSourceNotFound):
+        reader.read_ingestion_batch(rejected_id)
+    with pytest.raises(ObservationSourceNotFound):
+        reader.read_ingestion_batch("00000000-0000-0000-0000-000000000000")
+    with pytest.raises(ObservationSourceNotFound):
+        reader.read_ingestion_batch("not-an-ingestion-id")
+
+
+def test_read_ingestion_batch_handles_empty_validated_batch(tmp_path):
+    storage_root, ingestion_id = accepted_batch(tmp_path, [])
+
+    assert ObservationReader(storage_root).read_ingestion_batch(ingestion_id) == []
+
+
+@pytest.mark.parametrize(
+    "identity_change",
+    [
+        {"farm_id": "FARM-002"},
+        {"flock_id": "FLOCK-002"},
+    ],
+)
+def test_read_ingestion_batch_rejects_mixed_farm_or_flock(
+    tmp_path, identity_change
+):
+    rows = [
+        make_row(record_id="OBS-001"),
+        make_row(record_id="OBS-002", **identity_change),
+    ]
+    storage_root, ingestion_id = accepted_batch(tmp_path, rows[:1])
+    overwrite_validated_batch(storage_root, ingestion_id, rows)
+
+    with pytest.raises(ObservationSourceUnavailable):
+        ObservationReader(storage_root).read_ingestion_batch(ingestion_id)
+
+
+def test_read_ingestion_batch_rejects_malformed_validated_records(tmp_path):
+    storage_root, ingestion_id = accepted_batch(tmp_path, [make_row()])
+    overwrite_validated_batch(
+        storage_root, ingestion_id, [make_row(activity_level="not-a-number")]
+    )
+
+    with pytest.raises(ObservationSourceUnavailable):
+        ObservationReader(storage_root).read_ingestion_batch(ingestion_id)
+
+
+def test_read_ingestion_batch_rejects_duplicate_record_ids(tmp_path):
+    storage_root, ingestion_id = accepted_batch(tmp_path, [make_row()])
+    overwrite_validated_batch(
+        storage_root,
+        ingestion_id,
+        [make_row(record_id="OBS-DUPLICATE"), make_row(record_id="OBS-DUPLICATE")],
+    )
+
+    with pytest.raises(ObservationSourceUnavailable):
+        ObservationReader(storage_root).read_ingestion_batch(ingestion_id)
+
+
+def test_read_ingestion_batch_rejects_missing_validated_csv(tmp_path):
+    storage_root, ingestion_id = accepted_batch(tmp_path, [make_row()])
+    validated_path = (
+        storage_root / "processed" / "ingestions" / ingestion_id / "validated.csv"
+    )
+    validated_path.unlink()
+
+    with pytest.raises(ObservationSourceUnavailable):
+        ObservationReader(storage_root).read_ingestion_batch(ingestion_id)
+
+
+def test_read_ingestion_batch_rejects_existing_directory_without_metadata(tmp_path):
+    storage_root, ingestion_id = accepted_batch(tmp_path, [make_row()])
+    metadata_path = (
+        storage_root / "processed" / "ingestions" / ingestion_id / "metadata.json"
+    )
+    metadata_path.unlink()
+
+    with pytest.raises(ObservationSourceUnavailable):
+        ObservationReader(storage_root).read_ingestion_batch(ingestion_id)
+
+
+def test_read_ingestion_batch_rejects_malformed_ingestion_metadata(tmp_path):
+    storage_root, ingestion_id = accepted_batch(tmp_path, [make_row()])
+    metadata_path = (
+        storage_root / "processed" / "ingestions" / ingestion_id / "metadata.json"
+    )
+    metadata_path.write_text("{not valid json", encoding="utf-8")
+
+    with pytest.raises(ObservationSourceUnavailable):
+        ObservationReader(storage_root).read_ingestion_batch(ingestion_id)
+
+
+def test_read_ingestion_batch_is_chronological_and_isolated_from_other_sources(
+    tmp_path,
+):
+    storage_root = tmp_path / "storage"
+    write_base_source(
+        storage_root,
+        [make_row(record_id="BASE-OBS", farm_id="SYN-FARM-001", flock_id="SYN-LAYER-001")],
+    )
+    app = make_test_app(storage_root)
+    target_rows = [
+        make_row(record_id="OBS-LATE", recorded_at="2025-05-03T09:00:00+00:00"),
+        make_row(record_id="OBS-EARLY", recorded_at="2025-05-01T09:00:00+00:00"),
+    ]
+    with TestClient(app) as client:
+        target_id = upload(client, target_rows).json()["metadata"]["ingestion_id"]
+        upload(
+            client,
+            [make_row(record_id="OTHER-OBS", farm_id="FARM-OTHER", flock_id="FLOCK-OTHER")],
+        )
+
+    records = ObservationReader(storage_root).read_ingestion_batch(target_id)
+
+    assert [record.record_id for record in records] == ["OBS-EARLY", "OBS-LATE"]
+    assert {record.source_id for record in records} == {f"ingestion:{target_id}"}
+    assert all(record.record_id not in {"BASE-OBS", "OTHER-OBS"} for record in records)
+
+
+def test_read_ingestion_batch_orders_equal_timestamps_deterministically(tmp_path):
+    same_timestamp = "2025-05-01T09:00:00+00:00"
+    rows = [
+        make_row(record_id="OBS-Z", recorded_at=same_timestamp),
+        make_row(record_id="OBS-A", recorded_at=same_timestamp),
+    ]
+    storage_root, ingestion_id = accepted_batch(tmp_path, rows)
+
+    records = ObservationReader(storage_root).read_ingestion_batch(ingestion_id)
+
+    assert [record.record_id for record in records] == ["OBS-A", "OBS-Z"]
 
 
 def test_accepted_csv_is_discovered_with_unverified_provenance(tmp_path):

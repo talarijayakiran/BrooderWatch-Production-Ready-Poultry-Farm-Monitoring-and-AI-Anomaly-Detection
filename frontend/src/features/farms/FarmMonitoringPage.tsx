@@ -5,6 +5,7 @@ import { Card } from '../../components/ui/Card'
 import { Input } from '../../components/ui/Input'
 import { PageContainer } from '../../layout/PageContainer'
 import { FarmDataControls } from './FarmDataControls'
+import { PredictionRunPanel } from './PredictionRunPanel'
 import {
   ObservationMeasures,
   ObservationProvenance,
@@ -178,6 +179,14 @@ export function FarmMonitoringPage() {
             </div>
           </section>
         </>
+      )}
+      {!workspace.loading && workspace.selectedFarmId && workspace.selectedFlockId && (
+        <PredictionRunPanel
+          key={workspace.selectedSource?.source_id ?? `${workspace.selectedFarmId}:${workspace.selectedFlockId}`}
+          farmId={workspace.selectedFarmId}
+          flockId={workspace.selectedFlockId}
+          source={workspace.selectedSource}
+        />
       )}
     </PageContainer>
   )

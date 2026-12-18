@@ -72,6 +72,89 @@
   font-size: 0.98rem;
 }
 
+.workflow-section {
+  display: grid;
+  gap: 18px;
+  margin-top: 30px;
+}
+
+.workflow-section__heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.workflow-section__heading h2,
+.workflow-section__heading h3 {
+  margin: 0;
+  color: var(--color-forest);
+}
+
+.workflow-section__heading p {
+  margin: 8px 0 0;
+}
+
+.workflow-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 12px;
+  margin: 22px 0;
+}
+
+.workflow-summary div {
+  padding: 13px;
+  border-radius: var(--radius-sm);
+  background: #f5f7f2;
+}
+
+.workflow-summary dt,
+.workflow-note {
+  color: var(--color-muted);
+  font-size: 0.83rem;
+}
+
+.workflow-summary dd {
+  margin: 5px 0 0;
+  font-weight: 700;
+}
+
+.workflow-note { line-height: 1.55; }
+.workflow-message { color: var(--color-teal-dark); font-weight: 700; }
+
+.workflow-table-wrap { overflow-x: auto; }
+.workflow-table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+.workflow-table th,
+.workflow-table td { padding: 11px 9px; border-bottom: 1px solid var(--color-border); text-align: left; }
+.workflow-table th { color: var(--color-muted); font-size: 0.78rem; }
+
+.workflow-card-list { display: grid; gap: 14px; }
+.workflow-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.workflow-finding { padding: 12px 0; border-top: 1px solid var(--color-border); }
+.workflow-finding p { margin: 6px 0 10px; }
+.investigation-report { display: grid; gap: 18px; margin-top: 20px; line-height: 1.6; }
+.investigation-report h3,
+.investigation-report h4 { color: var(--color-forest); }
+.workflow-audit-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.workflow-audit-list li { display: grid; grid-template-columns: 1fr 1fr auto; gap: 12px; align-items: baseline; border-bottom: 1px solid var(--color-border); padding: 8px 0; }
+.workflow-audit-list time { color: var(--color-muted); font-size: 0.8rem; }
+
+.notification-menu { position: relative; }
+.notification-menu__count { position: absolute; top: -5px; right: -5px; display: grid; min-width: 18px; height: 18px; place-items: center; padding: 0 4px; border-radius: 99px; color: white; background: var(--color-red); font-size: 0.68rem; font-weight: 800; }
+.notification-menu__panel { position: absolute; z-index: 20; top: calc(100% + 9px); right: 0; width: min(360px, calc(100vw - 28px)); max-height: 70vh; overflow: auto; padding: 14px; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-white); box-shadow: var(--shadow-soft); }
+.notification-menu__heading { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.notification-menu__heading button { border: 0; color: var(--color-teal-dark); background: transparent; cursor: pointer; }
+.notification-menu__item { display: grid; width: 100%; gap: 5px; padding: 11px 3px; border: 0; border-bottom: 1px solid var(--color-border); background: transparent; text-align: left; cursor: pointer; }
+.notification-menu__item:hover { background: #f5f7f2; }
+.notification-menu__item-title { color: var(--color-forest); font-weight: 700; }
+.notification-menu__item time { color: var(--color-muted); font-size: 0.76rem; }
+.notification-menu__error { color: var(--color-red); }
+
+@media (max-width: 680px) {
+  .workflow-section__heading { align-items: flex-start; flex-direction: column; }
+  .workflow-audit-list li { grid-template-columns: 1fr; gap: 3px; }
+}
+
 .card {
   min-width: 0;
   padding: 22px;

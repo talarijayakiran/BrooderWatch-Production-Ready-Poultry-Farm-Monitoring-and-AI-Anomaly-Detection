@@ -61,6 +61,7 @@ def test_resolve_path_rejects_traversal_and_invalid_paths(
 
 def test_resolve_path_rejects_symlink_escape(tmp_path):
     storage = LocalFileStorage(tmp_path / "storage")
+    storage.ensure_directories()
     outside = tmp_path / "outside"
     outside.mkdir()
     link = storage.uploads_root / "external"

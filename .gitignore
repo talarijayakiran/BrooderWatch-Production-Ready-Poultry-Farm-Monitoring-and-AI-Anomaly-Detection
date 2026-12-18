@@ -67,3 +67,20 @@ models/
 /phase*_*.txt
 
 data/benchmarks/expanded_v1/splits/
+
+# Local authentication state — never commit account records
+data/auth/
+
+# Root-level demo and runtime exports
+/brooderwatch_synthetic_demo_215.csv
+/brooderwatch_investigation_audit.txt
+/investigation_source.txt
+/observations-export.json
+/observations-full.json
+
+# Local source-review and diagnostic artifacts
+/backend-final-review.txt
+/backend-new-services-review.txt
+/git-commit-review-20261218.txt
+/git-frontend-docs-review-20261218.txt
+/temporal-history-review.txt

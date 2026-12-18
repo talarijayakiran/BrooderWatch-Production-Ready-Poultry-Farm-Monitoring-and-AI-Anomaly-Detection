@@ -1,39 +1,16 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { Brand } from '../components/Brand'
-import { ErrorState, UnavailableState } from '../components/feedback/StatePanel'
+import { ErrorState } from '../components/feedback/StatePanel'
 import { ButtonLink } from '../components/ui/Button'
 import { ProtectedRoute } from '../features/auth/ProtectedRoute'
 import { SignInPage } from '../features/auth/SignInPage'
 import { FarmMonitoringPage } from '../features/farms/FarmMonitoringPage'
 import { FarmOverviewPage } from '../features/farms/FarmOverviewPage'
+import { ProductionAnomaliesPage } from '../features/farms/ProductionAnomaliesPage'
+import { InvestigationResponsePage } from '../features/farms/InvestigationResponsePage'
 import { UserManagementPage } from '../features/users/UserManagementPage'
 import { WelcomePage } from '../features/welcome/WelcomePage'
 import { AppShell } from '../layout/AppShell'
-import { PageContainer } from '../layout/PageContainer'
-
-interface PlaceholderPageProps {
-  eyebrow: string
-  title: string
-  description: string
-}
-
-function PlaceholderPage({ eyebrow, title, description }: PlaceholderPageProps) {
-  return (
-    <PageContainer className="placeholder-page">
-      <header className="placeholder-page__heading">
-        <p className="eyebrow">{eyebrow}</p>
-        <h1>{title}</h1>
-        <p>{description}</p>
-      </header>
-      <div className="placeholder-panel">
-        <UnavailableState
-          description="This page is a navigation placeholder only. No farm values, history, alerts, or user account are being simulated."
-          title="Not implemented yet"
-        />
-      </div>
-    </PageContainer>
-  )
-}
 
 function NotFoundPage() {
   return (
@@ -71,26 +48,8 @@ export function AppRouter() {
           <Route element={<Navigate replace to="/app/overview" />} index />
           <Route element={<FarmOverviewPage />} path="overview" />
           <Route element={<FarmMonitoringPage />} path="monitoring" />
-          <Route
-            element={
-              <PlaceholderPage
-                description="Prediction exploration can be connected in a later phase. Trends and record-level evidence are not available through the current API."
-                eyebrow="Coming in a later phase"
-                title="Production & Anomalies"
-              />
-            }
-            path="analytics"
-          />
-          <Route
-            element={
-              <PlaceholderPage
-                description="The investigation API exists, but this phase does not implement its request form or report workflow. Incident and notification APIs are not available."
-                eyebrow="Coming in a later phase"
-                title="AI Investigation & Response"
-              />
-            }
-            path="investigations"
-          />
+          <Route element={<ProductionAnomaliesPage />} path="analytics" />
+          <Route element={<InvestigationResponsePage />} path="investigations" />
           <Route
             element={
               <ProtectedRoute requiredRole="farm_admin">
