@@ -60,7 +60,7 @@ India's poultry industry operates at significant scale, making productivity and 
 
 ### Industry Context & Problem Overview
 
-![BrooderWatch — Indian poultry industry context and farm monitoring gap](assets/images/brooderwatch-problem-and-solution-overview.png)
+![BrooderWatch — Indian poultry industry context and farm monitoring gap](assets/images/brooderwatch-problem-and-solution-ooverview.jpeg)
 
 *Industry statistics are sourced from official publications. Any hypothetical production decline or recovery trajectories in this illustration are conceptual scenarios, not measured BrooderWatch results.*
 
