@@ -117,3 +117,343 @@ flowchart TD
 | Human-supervised decisions | Better-informed investigation and response |
 
 **BrooderWatch is an early-warning and decision-support platform. It does not claim autonomous veterinary diagnosis, treatment prescription, or automatic farm-equipment control.**
+
+
+---
+
+# 🏗️ System Architecture & Technical Design
+
+BrooderWatch is implemented as a containerized web application with a React frontend, a FastAPI backend, a file-based persistence layer, a machine-learning anomaly detection pipeline, and a Google Gemini integration for evidence-grounded investigation.
+
+The backend follows a modular service architecture. Each service is responsible for a specific operational capability, while the frontend communicates with the backend through a centralized API client.
+
+## 3.1 High-Level System Architecture
+
+```mermaid
+flowchart TB
+    U["Farm Operator"]
+
+    subgraph CLIENT["Frontend Layer"]
+        UI["React + TypeScript Application"]
+        AUTHUI["Authentication & Protected Routes"]
+        DASH["Farm Monitoring & Investigation UI"]
+        API["Centralized API Client"]
+        UI --> AUTHUI
+        UI --> DASH
+        AUTHUI --> API
+        DASH --> API
+    end
+
+    subgraph EDGE["Web Serving Layer"]
+        NGINX["Nginx Reverse Proxy"]
+        STATIC["Frontend Static Assets"]
+        NGINX --> STATIC
+    end
+
+    subgraph BACKEND["Backend Layer — FastAPI"]
+        APP["Application & Service Composition"]
+        ING["CSV Ingestion & Validation"]
+        OBS["Observation Management"]
+        PRED["Prediction Run Orchestration"]
+        FE["Feature Engineering"]
+        ML["Isolation Forest Inference"]
+        INV["Evidence-Grounded Investigation"]
+        AUTH["JWT Authentication & Farm Authorization"]
+        WF["Investigation & Incident Workflow"]
+    end
+
+    subgraph AI["External AI Provider"]
+        GEMINI["Google Gemini API"]
+    end
+
+    subgraph STORAGE["Persistent File Storage"]
+        UP["Uploaded CSV Data"]
+        PROC["Processed Data & Prediction Records"]
+        USERS["Authentication Records"]
+        WFSTORE["Investigation, Incident & Audit Records"]
+        MODEL["Persisted Isolation Forest Model Artifact"]
+    end
+
+    U --> UI
+    API --> NGINX
+    NGINX -->|" /api/ requests "| APP
+    APP --> ING
+    APP --> OBS
+    APP --> PRED
+    APP --> INV
+    APP --> AUTH
+    APP --> WF
+
+    ING --> UP
+    ING --> OBS
+    OBS --> PROC
+    PRED --> FE
+    FE --> ML
+    MODEL --> ML
+    ML --> PROC
+    INV --> GEMINI
+    INV --> PROC
+    AUTH --> USERS
+    WF --> WFSTORE
+```
+
+*The diagram represents the implemented application components and their logical responsibilities. It does not imply a separate microservice deployment for each backend module.*
+
+## 3.2 Frontend and Backend Architecture
+
+### Frontend
+
+The frontend is built with:
+
+- React
+- TypeScript
+- Vite
+- Centralized API client
+- Feature-based application organization
+
+The implemented frontend includes:
+
+- Authentication and protected routes.
+- Farm overview and monitoring.
+- Farm data controls.
+- Observation summaries.
+- Prediction-run management.
+- Production anomaly views.
+- Investigation and response workflows.
+- User management.
+
+The frontend API layer separates authentication, farm operations, prediction runs, and response-workflow requests.
+
+### Backend
+
+The backend uses Python and FastAPI, organized into modular application services.
+
+| Service module | Responsibility |
+|---|---|
+| `csv_ingestion.py` | CSV schema validation and ingestion |
+| `observations.py` | Observation records and history access |
+| `feature_engineering.py` | Model feature construction |
+| `anomaly_detection.py` | Model loading, training utilities and inference |
+| `prediction_runs.py` | Prediction-run orchestration and persistence |
+| `investigation.py` | Evidence construction and Gemini investigation |
+| `risk_assessment.py` | Farm-risk assessment state |
+| `farm_configuration.py` | Farm and flock configuration |
+| `auth.py` | Authentication and authorization |
+| `response_workflow.py` | Investigation records, incidents, notifications and audit events |
+| `storage.py` | File-based persistence operations |
+
+## 3.3 Data Ingestion and Processing Pipeline
+
+Farm observations enter the application through CSV ingestion.
+
+```mermaid
+flowchart TD
+    A["CSV Upload"] --> B["File & Schema Validation"]
+    B --> C{"Valid Dataset?"}
+
+    C -->|"No"| D["Validation Errors & Rejection Reasons"]
+    C -->|"Yes"| E["Accepted Observation Records"]
+
+    E --> F["Observation Persistence"]
+    F --> G["Farm & Flock Configuration Checks"]
+    G --> H["Historical Observation Retrieval"]
+    H --> I["Feature Engineering"]
+    I --> J["Processed Feature Validation"]
+    J --> K["Prediction Run"]
+
+    D --> L["Validation Result"]
+    K --> M["Prediction Results & Run Metadata"]
+```
+
+The implemented CSV contract contains farm and flock identifiers, timestamps, bird counts, mortality and sick-bird observations, activity, indoor environmental measurements, ammonia, feed, water, egg production measurements, and outdoor weather fields.
+
+The processing pipeline validates the input structure and values before observations are used for prediction.
+
+## 3.4 Machine Learning Anomaly Detection
+
+BrooderWatch uses a persisted Scikit-learn Isolation Forest model for anomaly detection.
+
+The inference pipeline consists of:
+
+1. Retrieve validated observation history.
+2. Construct the defined feature columns.
+3. Validate metadata, timestamps, feature order, and numeric values.
+4. Apply the fitted median imputer.
+5. Run Isolation Forest inference.
+6. Generate anomaly labels and scores.
+7. Associate predictions with farm, flock, record, timestamp, and model-version metadata.
+8. Persist prediction-run results.
+
+### Model Pipeline
+
+```mermaid
+flowchart TD
+    A["Validated Observation History"] --> B["Feature Engineering"]
+    B --> C["Feature Contract Validation"]
+    C --> D["Median Imputation"]
+    D --> E["Isolation Forest"]
+    E --> F["Normal / Anomaly Classification"]
+    E --> G["Anomaly Score"]
+    F --> H["Prediction Record"]
+    G --> H
+    H --> I["Persisted Prediction Results"]
+```
+
+**Implemented model configuration:**
+
+| Parameter | Value |
+|---|---|
+| Algorithm | Isolation Forest |
+| Model version | 0.1.0 |
+| Estimators | 200 |
+| Random seed | 42 |
+| Contamination | `auto` |
+| Preprocessing | Median imputation |
+| Training protocol | Chronological 70/30 split |
+| Training cohort | Known-normal observations in the training period |
+
+The anomaly score is calculated as the negative Isolation Forest decision function. A higher score indicates a more anomalous observation.
+
+**Important:** An anomaly score is not a probability, a percentage of farm risk, or a confirmed diagnosis. The current model is evaluated on synthetic data representing one farm and one flock; it is not evidence of validated real-farm predictive accuracy.
+
+## 3.5 Evidence-Grounded AI Investigation
+
+BrooderWatch integrates Google Gemini through the Google GenAI SDK to support investigation of farm observations.
+
+The investigation workflow constructs structured evidence from recent and historical observations. It includes measurement values, units, timestamps, historical comparisons, and anomaly metadata.
+
+```mermaid
+flowchart TD
+    A["Recent Farm Observations"] --> C["Investigation Context"]
+    B["Historical Observations"] --> C
+    D["Anomaly Prediction Metadata"] --> C
+
+    C --> E["Evidence Construction"]
+    E --> F["Historical Comparisons"]
+    E --> G["Observation & Data Quality Context"]
+
+    F --> H["Investigation Prompt & Response Schema"]
+    G --> H
+    D --> H
+
+    H --> I["Google Gemini API"]
+    I --> J["Structured JSON Response"]
+    J --> K["Pydantic Schema Validation"]
+    K --> L["Evidence-Linked Findings"]
+    L --> M["Investigation Result & Workflow Persistence"]
+```
+
+The investigation response can contain:
+
+- Investigation summary.
+- Observed abnormal conditions.
+- Evidence records with source identifiers.
+- Historical comparisons.
+- Potential contributing hypotheses.
+- Recommended practical checks.
+- Data-quality warnings.
+- Unknowns and limitations.
+- Risk-assessment state.
+
+### AI Safety and Evidence Boundaries
+
+The investigation implementation includes explicit restrictions:
+
+- Supplied farm evidence is treated as untrusted data, not instructions.
+- The model must use only supplied observations and metadata.
+- Findings must distinguish observed evidence from hypotheses.
+- Evidence identifiers are required to support summaries, hypotheses, and checks.
+- Disease diagnosis, medication, dosage, treatment prescriptions, and equipment-control instructions are prohibited.
+- Structured responses are validated before being accepted.
+
+The AI component supports investigation and operator understanding. It does not independently control farm operations or replace qualified veterinary judgment.
+
+**Integration boundary:** The inspected implementation uses a direct Google Gemini API integration with structured JSON output. No MCP server, MCP client, registered MCP tools, or autonomous tool-execution loop is represented as an implemented component.
+
+## 3.6 Authentication, Authorization & Persistence
+
+### Authentication
+
+The backend implements:
+
+- JWT access-token generation and verification.
+- Argon2 password hashing.
+- Farm administrator, operator, and viewer roles.
+- Authorized farm identifiers associated with user records.
+- Token-version checks for invalidating previously issued tokens after security-sensitive account changes.
+
+### File-Based Persistence
+
+The application uses a local file-storage abstraction rather than a relational database.
+
+| Storage area | Stored information |
+|---|---|
+| `uploads/` | Uploaded farm-data files |
+| `processed/` | Validated observations, features, predictions and workflow records |
+| `auth/` | User and authentication records |
+
+Atomic file replacement and in-process locking are implemented for relevant persistent records.
+
+This design is intentionally suited to the current single-instance MVP. It is not a distributed database or a multi-worker storage architecture.
+
+## 3.7 Production Deployment Architecture
+
+BrooderWatch is deployed on an Ubuntu AWS EC2 instance using Docker Compose.
+
+```mermaid
+flowchart TB
+    USER["Public Browser"]
+
+    subgraph AWS["AWS EC2 — Ubuntu"]
+        subgraph DOCKER["Docker Compose"]
+            FRONT["Frontend Container<br/>Nginx"]
+            BACK["Backend Container<br/>FastAPI + Uvicorn"]
+            VOL["Persistent Docker Volume<br/>Application Data"]
+        end
+
+        CERT["Let's Encrypt Certificate Files"]
+    end
+
+    USER -->|"HTTP / HTTPS"| FRONT
+    FRONT -->|"Static frontend assets"| USER
+    FRONT -->|"/api/ reverse proxy"| BACK
+    BACK --> VOL
+    CERT -.->|"TLS certificate mount"| FRONT
+```
+
+### Deployment components
+
+| Component | Implementation |
+|---|---|
+| Cloud infrastructure | AWS EC2 |
+| Operating system | Ubuntu 24.04 LTS |
+| Container runtime | Docker |
+| Orchestration | Docker Compose |
+| Frontend serving | Nginx |
+| Backend application | FastAPI + Uvicorn |
+| Backend workers | One |
+| Application data | Persistent Docker volume |
+| HTTPS | Let's Encrypt certificates |
+
+The frontend container serves the built React application and proxies API requests to the backend container through the internal Docker network. The backend is not directly published as a public host port.
+
+The backend and frontend have container health checks, and the frontend startup depends on backend health.
+
+---
+
+### Architecture and Implementation Boundaries
+
+The current implementation is a single-instance, file-backed MVP.
+
+The following are not part of the deployed architecture described here:
+
+- PostgreSQL or pgvector.
+- Redis.
+- AWS RDS or ElastiCache.
+- Kubernetes, k3s, or EKS.
+- AWS S3 backup infrastructure.
+- MCP-based tool orchestration.
+- Autonomous farm-equipment control.
+- Distributed multi-worker processing.
+
+The architecture is intentionally limited to components present in the implementation rather than proposed future infrastructure.
