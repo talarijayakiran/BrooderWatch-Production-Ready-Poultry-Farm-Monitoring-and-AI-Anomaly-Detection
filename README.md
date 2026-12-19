@@ -6,6 +6,13 @@
 An end-to-end poultry farm monitoring and decision-support platform that integrates environmental conditions, feed and water consumption, flock observations, and production data to identify abnormal patterns, support AI-assisted investigation, and generate evidence-based early warnings.
 
 [![Live Application](https://img.shields.io/badge/%F0%9F%9A%80%20LIVE%20APPLICATION-OPEN%20APP-1565C0?style=for-the-badge)](http://brooderwatch.ddnsfree.com)
+## Live Application
+[Open BrooderWatch Live App](http://brooderwatch.ddnsfree.com)
+
+> **Demo Login Credentials**
+> - **Email / Username:** `owner@example.com`
+> - **Password:** `Brooder@Watch#2026!X8`
+> - **Role:** Viewer / Demo User
 [![Product Demo](https://img.shields.io/badge/%E2%96%B6%20WATCH%20PRODUCT%20DEMO-VIDEO%20COMING%20SOON-f43f5e?style=for-the-badge)](#product-demonstration)
 [![Source Code](https://img.shields.io/badge/SOURCE%20CODE-GITHUB-181717?style=for-the-badge&logo=github)](https://github.com/talarijayakiran/BrooderWatch-Production-Ready-Poultry-Farm-Monitoring-and-AI-Anomaly-Detection)
 
