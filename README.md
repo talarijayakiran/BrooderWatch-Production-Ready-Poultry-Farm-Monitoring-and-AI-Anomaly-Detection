@@ -1804,7 +1804,7 @@ The application screenshots are available in [`assets/images/`](assets/images/).
 | AI investigation | `08-ai-investigation-summary.png` |
 | Investigation explanations | `09-investigation-explanations-and-checks.png` |
 
-### Conclusion
+## Conclusion
 
 BrooderWatch demonstrates how farm observations, operational measurements, machine-learning-based anomaly detection, and evidence-grounded AI investigation can be brought together in a single application.
 
@@ -1816,12 +1816,18 @@ The current implementation establishes a foundation for further validation with 
 
 ### Development & AI Tool Disclosure
 
-Development involved AI-assisted engineering tools. The final submission should identify the tools actually used, for example:
+AI-assisted engineering tools were used throughout the development process to support technical reasoning, implementation, debugging, and documentation.
 
-- AI assistants: [List the tools actually used]
-- Development: Python, FastAPI, React, TypeScript, Docker
-- Machine learning: scikit-learn and Isolation Forest
-- AI investigation: Google GenAI SDK and Gemini
-- Cloud deployment: AWS EC2
+| Category | Tools | Purpose |
+|---|---|---|
+| AI-assisted development | ChatGPT, GitHub Copilot | Technical reasoning, architecture planning, coding assistance, debugging, code review, and documentation. |
+| Application AI integration | Google GenAI SDK, Gemini | Evidence-grounded investigation and structured AI-generated responses. |
+| Backend development | Python, FastAPI, Pydantic | Backend APIs, application logic, validation, and data processing. |
+| Frontend development | React, TypeScript, Vite | Interactive web application and user interface. |
+| Machine learning | scikit-learn, Isolation Forest, NumPy, Pandas | Feature processing, anomaly detection, and data analysis. |
+| Data storage | JSON, JSONL, CSV | File-based application data, observations, and records. |
+| Containerization | Docker, Docker Compose, Nginx | Application containerization, service orchestration, and reverse proxy configuration. |
+| Cloud infrastructure | AWS EC2, Ubuntu Linux | Hosting and deployment of the application. |
+| Version control | Git, GitHub | Source-code management and repository collaboration. |
 
-Only list tools that were genuinely used in this project.
+AI tools assisted the development process; the resulting implementation, engineering decisions, testing, and deployment were subject to developer review.
